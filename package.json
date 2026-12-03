@@ -1,0 +1,13 @@
+{
+  "name": "support-queue",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "zod": "^4.6.7"
+  }
+}
