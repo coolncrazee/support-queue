@@ -1,4 +1,4 @@
-# Support queue · Monday triage
+# LILA support queue · Monday triage
 
 A small tool a support person opens on Monday morning to run the queue: it loads
 the 12 sample tickets, ranks them by the house rules with the reason for each,
@@ -12,25 +12,20 @@ items ranked by what runs out first). The ranking logic here is new.
 
 **Live:** _add Vercel link_
 
-**Locally, core tool only (no install):**
+**Locally (Node 20+):**
 
 ```bash
 git clone <repo-url> && cd support-queue
-python3 -m http.server 8000      # or: npx serve
-# open http://localhost:8000
-```
-
-It must be served over http; browsers block `fetch('tickets.csv')` from `file://`.
-
-**Locally, with AI suggestions:**
-
-```bash
 npm install
-vercel env pull   # or put ANTHROPIC_API_KEY=... in .env.local (git-ignored)
-npx vercel dev
+npm start          # http://localhost:3000
 ```
 
-**Tests:** `npm test` (14 tests: the reply clock, refund and claim windows,
+Everything except AI suggestions works with no key, and even without
+`npm install`. To turn on AI, create `.env.local` (git-ignored) containing
+`ANTHROPIC_API_KEY=...` and restart. The local server (`server.mjs`) serves only
+the page's own files, so `.env.local` can never be fetched.
+
+**Tests:** `npm test` (15 tests: the reply clock, refund and claim windows,
 ranking order, the firmware pattern, and the AI-draft rule checks).
 
 ## What it does
@@ -43,12 +38,18 @@ ranking order, the firmware pattern, and the AI-draft rule checks).
 | **Patterns** | Spots the same symptom on the same firmware from 3+ customers (the 2.4.1 mid-cycle stop: T-101, T-102, T-103, T-109) and writes the message to engineering. |
 | **AI suggestion** (extra) | Per ticket: next action, customer reply, escalation message. See below. |
 
-### House rules as implemented
+### House rules (from the brief)
 
-1. Reply within 1 business day of the customer's last message (weekends skipped).
-2. Refunds only within 30 days of delivery, judged on the date the customer asked. Outside that, warranty repair/replace.
-3. Carrier damage claim within 14 days of delivery.
-4. Refund a return only after the warehouse confirms receipt.
+1. Every customer gets a reply within 1 business day.
+2. Refunds are available for 30 days after delivery. After that, the warranty covers repair or replacement, not a refund.
+3. A carrier damage claim must be filed within 14 days of delivery.
+4. A refund is paid only after the warehouse confirms the returned unit has arrived.
+
+You cannot change these rules or make an exception on your own. Your manager can.
+
+How the tool reads them: the reply clock starts at the customer's last message
+and skips weekends, and refund eligibility is judged on the date the customer
+asked.
 
 Also scored: missed promises, repeat contacts, firmware patterns. The scenario
 date is fixed at **Mon Oct 5, 2026** (`?today=YYYY-MM-DD` overrides it).
@@ -62,7 +63,7 @@ date is fixed at **Mon Oct 5, 2026** (`?today=YYYY-MM-DD` overrides it).
   as final.
 - **Output is checked in code.** `js/checks.js` blocks a draft that offers a refund
   outside the window, or says a refund was issued before the warehouse confirmed.
-  A blocked draft can't be copied. It also warns on restart advice for the
+  It also blocks a draft that promises an exception, since only the manager can grant one. A blocked draft can't be copied. It also warns on restart advice for the
   firmware pattern and on promised dates.
 - **Spend is capped.** Haiku 5.5, generate on click (never on page load), cached
   per ticket in the browser, a daily call cap (`AI_DAILY_CAP`, default 150) and a
@@ -83,6 +84,7 @@ js/app.js         UI, localStorage, AI panel
 js/rules.js       house rules, ranking, patterns (shared with the API)
 js/checks.js      checks AI drafts against the rules
 api/insight.js    Vercel function: key, caps, Claude call
+server.mjs        local server on :3000 (same API route)
 tickets.csv       the 12 sample tickets
 test/             node --test
 ```

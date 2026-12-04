@@ -27,6 +27,11 @@ export function checkDraft(insight, item) {
     if (bad) block(4, `Draft says the refund is going out ("${bad.trim()}"), but the warehouse hasn't confirmed receipt.`);
   }
 
+  // "You cannot change these rules or make an exception on your own. Your manager can."
+  const exception = sentences(reply).find(s =>
+    /\b(exception|make an exception|one-time|goodwill refund)\b/i.test(s) && !/\b(ask|asking|check|checking|manager|request|see if)\b/i.test(s));
+  if (exception) block('exceptions', `Draft grants an exception ("${exception.trim()}"). Only your manager can.`);
+
   if (f.damage && !f.claimFiled && !/claim/i.test(work)) {
     warn(3, `Next action doesn't mention the carrier claim, due ${fmt(f.claimDeadline)}.`);
   }

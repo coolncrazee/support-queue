@@ -193,7 +193,7 @@ function renderAI(id, extra = '') {
     ${stale ? '<div class="warn">The ticket changed since this was generated. Regenerate before using it.</div>' : ''}
     <div class="action"><b>Next action:</b> ${esc(r.insight.action)}
       ${r.insight.escalate_to !== 'none' ? `<span class="chip esc">Escalate: ${esc(r.insight.escalate_to)}</span>` : ''}</div>
-    ${r.checks.map(x => `<div class="check ${x.level}">${x.level === 'block' ? '✗ Broke house rule' : '⚠ Check'}${x.rule ? ' ' + x.rule : ''}: ${esc(x.text)}</div>`).join('')}
+    ${r.checks.map(x => `<div class="check ${x.level}">${x.level === 'block' ? '✗ Broke house rule' : '⚠ Check'}${x.rule === 'exceptions' ? ' (no exceptions without manager)' : x.rule ? ' ' + x.rule : ''}: ${esc(x.text)}</div>`).join('')}
     ${r.checks.length === 0 ? '<div class="check ok">✓ Draft passed the house-rule checks</div>' : ''}
     ${draft('Reply to customer', r.insight.customer_reply, 'customer')}
     ${draft(`Message to ${r.insight.escalate_to === 'none' ? 'team' : r.insight.escalate_to}`, r.insight.internal_message, 'internal')}

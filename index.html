@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Support Queue: Monday Triage</title>
+<title>LILA Support Queue: Monday Triage</title>
 <style>
   :root {
     color-scheme: light;
@@ -88,7 +88,7 @@
 <body>
 <header>
   <div>
-    <h1>Support queue · Monday triage</h1>
+    <h1>LILA support queue · Monday triage</h1>
     <div class="sub">Scenario date <b id="today"></b> (fixed, so the house-rule clocks match the brief) · changes save in this browser</div>
   </div>
   <div id="stats"></div>
@@ -98,12 +98,14 @@
   <details class="rules">
     <summary>House rules this queue is ranked by</summary>
     <ol>
-      <li>Reply within 1 business day of the customer's last message (weekends don't count).</li>
-      <li>Refunds only within 30 days of delivery. After that, offer warranty repair or replacement.</li>
-      <li>Damage: file the carrier claim within 14 days of delivery.</li>
-      <li>Refund a return only after the warehouse confirms receipt.</li>
+      <li>Every customer gets a reply within 1 business day.</li>
+      <li>Refunds are available for 30 days after delivery. After that, the warranty covers repair or replacement, not a refund.</li>
+      <li>A carrier damage claim must be filed within 14 days of delivery.</li>
+      <li>A refund is paid only after the warehouse confirms the returned unit has arrived.</li>
     </ol>
-    <div class="muted small">Plus: promises we made and missed, repeat contacts, and firmware patterns across tickets. Ranking is plain code (js/rules.js), not AI.</div>
+    <div><b>You cannot change these rules or make an exception on your own. Your manager can.</b></div>
+    <div class="muted small">How the tool reads them: the reply clock starts at the customer's last message and skips weekends; refund eligibility is judged on the date the customer asked.
+    Plus: promises we made and missed, repeat contacts, and firmware patterns across tickets. Ranking is plain code (js/rules.js), not AI.</div>
   </details>
   <div class="filters">
     <button data-f="active">Active</button>

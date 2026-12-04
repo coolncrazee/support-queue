@@ -14,11 +14,13 @@ export const HOUSE_RULES = {
   refundNeedsWarehouse: true, // Rule 4: refund a return only after the warehouse confirms receipt
 };
 
+// Verbatim from the brief. "You cannot change these rules or make an exception
+// on your own. Your manager can."
 export const RULE_LABELS = {
-  1: 'Reply within 1 business day',
-  2: 'Refunds only within 30 days of delivery',
-  3: 'Carrier damage claim within 14 days of delivery',
-  4: 'Refund only after warehouse confirms receipt',
+  1: 'Every customer gets a reply within 1 business day.',
+  2: 'Refunds are available for 30 days after delivery. After that, the warranty covers repair or replacement, not a refund.',
+  3: 'A carrier damage claim must be filed within 14 days of delivery.',
+  4: 'A refund is paid only after the warehouse confirms the returned unit has arrived.',
 };
 
 export const STATUSES = [

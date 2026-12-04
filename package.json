@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "start": "node --env-file-if-exists=.env.local server.mjs",
     "dev": "vercel dev"
   },
   "dependencies": {

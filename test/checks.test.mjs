@@ -39,3 +39,10 @@ test('warns on unowned date promises', () => {
   const c = checkDraft(draft({ customer_reply: 'Your replacement will ship by Oct 7.' }), item('T-110'));
   assert.ok(c.some(x => /date/.test(x.text)));
 });
+
+test('blocks a promised exception, allows "I will ask my manager"', () => {
+  const bad = checkDraft(draft({ escalate_to: 'engineering', customer_reply: "We'll make an exception and refund you." }), item('T-101'));
+  assert.ok(bad.some(x => x.rule === 'exceptions'));
+  const ok = checkDraft(draft({ escalate_to: 'engineering', customer_reply: "I'm asking my manager whether an exception is possible." }), item('T-101'));
+  assert.ok(!ok.some(x => x.rule === 'exceptions'));
+});
