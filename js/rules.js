@@ -389,6 +389,6 @@ export function escalationMessage(p, items, patterns = []) {
     `Hi Wei, ${Object.keys(e.byCustomer).length} customers (${e.rows.length} tickets) report the unit ${p.symptom}, all on firmware ${p.firmware}. ${context}`.trim(),
     ...lines,
     ...related,
-    `Is this a known ${p.firmware} bug, and is there a fix, rollback or ETA I can give customers? A one-line answer lets me reply to all of them today.`,
+    `Is this a known ${p.firmware} bug, and will your current release fix it? Until then, is there anything customers can do, or should we offer replacements? I'm replying to them today.`,
   ].filter(Boolean).join('\n');
 }

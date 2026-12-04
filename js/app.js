@@ -234,9 +234,9 @@ function renderAI(id, extra = '') {
   const blocks = r.checks.filter(x => x.level === 'block');
   const stale = c.key !== aiInputKey(id);
   const draft = (title, text, kind) => text ? `
-    <div class="draft ${kind === 'customer' && blocks.length ? 'bad' : ''}">
+    <div class="draft ${blocks.length ? 'bad' : ''}">
       <div class="draft-h"><b>${title}</b>
-        ${kind === 'customer' && blocks.length
+        ${blocks.length
           ? '<button disabled title="Fix the flagged rule first">Copy blocked</button>'
           : `<button data-copy-text="${esc(text)}">Copy</button>`}
       </div>
@@ -246,10 +246,11 @@ function renderAI(id, extra = '') {
     ${stale ? '<div class="warn">The ticket changed since this was generated. Regenerate before using it.</div>' : ''}
     <div class="action"><b>Next action:</b> ${esc(r.insight.action)}
       ${r.insight.escalate_to !== 'none' ? `<span class="chip esc">Escalate: ${esc(r.insight.escalate_to)}</span>` : ''}</div>
-    ${r.checks.map(x => `<div class="check ${x.level}">${x.level === 'block' ? '✗ Broke house rule' : '⚠ Check'}${x.rule === 'exceptions' ? ' (no exceptions without manager)' : x.rule ? ' ' + x.rule : ''}: ${esc(x.text)}</div>`).join('')}
+    ${r.checks.map(x => `<div class="check ${x.level}">${x.level === 'block' ? (x.rule ? '✗ Broke house rule' : '✗ Blocked') : '⚠ Check'}${x.rule === 'exceptions' ? ' (no exceptions without manager)' : typeof x.rule === 'number' ? ' ' + x.rule : ''}: ${esc(x.text)}</div>`).join('')}
     ${r.checks.length === 0 ? '<div class="check ok">✓ Draft passed the house-rule checks</div>' : ''}
     ${draft('Reply to customer', r.insight.customer_reply, 'customer')}
-    ${draft(`Message to ${r.insight.escalate_to === 'none' ? 'team' : r.insight.escalate_to}`, r.insight.internal_message, 'internal')}
+    ${draft(`Internal: message to ${esc(r.insight.escalate_to === 'none' ? 'team' : r.insight.escalate_to)}`, r.insight.internal_message, 'internal')}
+    ${draft('Carrier claim (external: claim facts only)', r.insight.carrier_claim, 'carrier')}
     <div class="small muted">
       ${esc(r.model)} · ${r.usage.input_tokens} in / ${r.usage.output_tokens} out tokens · $${r.usage.cost_usd.toFixed(5)}
       · today ${r.budget.used}/${r.budget.cap} calls · generated ${new Date(c.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, cached in this browser

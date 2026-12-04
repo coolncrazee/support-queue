@@ -21,9 +21,10 @@ const IDS = new Set(TICKETS.map(t => t.ticket_id));
 
 const Insight = z.object({
   action: z.string().describe('The single next thing the support person should do, 1-2 sentences, imperative.'),
-  escalate_to: z.enum(['none', 'engineering', 'warehouse', 'inventory', 'carrier', 'manager']),
+  escalate_to: z.enum(['none', 'engineering', 'warehouse', 'inventory', 'manager']).describe('A team inside the company. Never the customer or carrier.'),
   customer_reply: z.string().describe('Reply to the customer, under 120 words, plain text, signed "The Support Team".'),
-  internal_message: z.string().describe('Message to the escalation target with everything they need to act without a follow-up question. Empty string if escalate_to is none.'),
+  internal_message: z.string().describe('Message to the internal escalation target with everything they need to act without a follow-up question. Empty string if escalate_to is none.'),
+  carrier_claim: z.string().describe('Only if a carrier damage claim must be filed: the claim text for the carrier, an outside company. Only claim facts: customer name, delivery date, damage, that photos exist. No ticket IDs, deadlines, firmware, reply status or anything internal. Empty string otherwise.'),
 });
 
 const Escalation = z.object({
@@ -36,7 +37,8 @@ Goal: Wei can answer without asking a follow-up question.
 - List every ticket ID given, grouped by customer, with the customer's own words kept short.
 - Include only facts present in the input. Use the agent's notes: they are the newest information and may change what you ask (e.g. a workaround found, a status update, the issue already reported).
 - Do not say a restart was tried unless the input says so. Do not guess causes.
-- End with one direct question saying exactly what answer you need and why it is urgent (customers waiting).
+- This firmware is already on customers' units, so never ask whether to hold or clear a release. Ask: is it a known bug, will the current release fix it, and until then what should customers be told (a workaround, or should support offer replacements)?
+- Copy dates exactly from the input and only for what they are.
 - If escalation_status is "sent", Wei already has the first message: write a short follow-up with only what is new since then.
 - Plain text, under 110 words, no subject line, no sign-off.`;
 
@@ -46,6 +48,7 @@ House rules (the code has already applied them; the FACTS you receive are final)
 2. Refunds only within ${HOUSE_RULES.refundWindowDays} days of delivery. Outside that window, offer warranty repair or replacement, never a refund.
 3. Damage claims must be filed with the carrier within ${HOUSE_RULES.carrierClaimDays} days of delivery.
 4. A returned unit is refunded only after the warehouse confirms receipt.
+Copy every date exactly from the facts and use it for what it is: delivered is the delivery date, opened is when the customer wrote in. If unsure, leave the date out.
 The agent cannot change these rules or make an exception; only their manager can. Never promise an exception. If one might be justified, say the agent will ask, and escalate to manager.
 Write only the wording. Never contradict the facts: if refund_eligible is false, do not offer or hint at a refund. Do not promise dates nobody has confirmed.
 When a customer was let down (ignored, wrong advice, missed promise), apologise for that specific thing.
