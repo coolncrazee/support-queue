@@ -1,0 +1,4 @@
+# server.mjs is the local dev server only. On Vercel the static files and
+# api/insight.js do its job; if deployed, Vercel treats it as the app entry.
+server.mjs
+test

@@ -10,12 +10,12 @@ items ranked by what runs out first). The ranking logic here is new.
 
 ## Run it (under 5 minutes)
 
-**Live:** _add Vercel link_
+**Live:** https://support-queue-nine.vercel.app
 
 **Locally (Node 20+):**
 
 ```bash
-git clone <repo-url> && cd support-queue
+git clone https://github.com/coolncrazee/support-queue && cd support-queue
 npm install
 npm start          # http://localhost:3000
 ```
