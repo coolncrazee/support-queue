@@ -1,6 +1,6 @@
 // Checks an AI draft against the house rules. The model is told the rules, but
 // it is never trusted to follow them: anything that breaks a rule is blocked here.
-import { fmt } from './rules.js';
+import { fmt, patternEvidence } from './rules.js';
 
 const NEGATION = /\b(not|no|can't|cannot|can not|unable|outside|past|isn't|won't|beyond|expired|closed|instead of|rather than|unfortunately)\b/i;
 const CONDITIONAL = /\b(once|after|as soon as|when|until)\b/i;
@@ -50,5 +50,20 @@ export function checkDraft(insight, item) {
   const words = reply.trim().split(/\s+/).filter(Boolean).length;
   if (words > 150) warn(null, `Customer reply is ${words} words; keep it under 150.`);
 
+  return out;
+}
+
+// Checks an AI-written engineering escalation against the live tickets.
+export function checkEscalation(message, p, items) {
+  const e = patternEvidence(p, items);
+  const out = [];
+  const missing = p.tickets.filter(id => !message.includes(id));
+  if (missing.length) out.push({ level: 'block', rule: null, text: `Leaves out ${missing.join(', ')}; the engineer needs every affected ticket.` });
+  if (!message.includes(p.firmware)) out.push({ level: 'block', rule: null, text: `Doesn't name firmware ${p.firmware}.` });
+  if (!message.includes('?')) out.push({ level: 'warn', rule: null, text: 'No direct question, so the engineer may not know what answer you need.' });
+  if (/\brestart/i.test(message) && !e.restartTried.length) out.push({ level: 'block', rule: null, text: 'Mentions restarting, but no ticket or note says a restart was tried.' });
+  if (/\bafter the update|since the update|started with the update/i.test(message) && !e.afterUpdate.length) out.push({ level: 'warn', rule: null, text: 'Says it started after the update; no ticket says so.' });
+  const words = message.trim().split(/\s+/).length;
+  if (words > 120) out.push({ level: 'warn', rule: null, text: `${words} words; keep it under 120 for someone mid-release.` });
   return out;
 }

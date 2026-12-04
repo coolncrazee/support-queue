@@ -24,6 +24,9 @@
   main { max-width: 1400px; margin: 0 auto; padding: 16px 20px 40px; }
   .pattern { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; border: 1px solid; }
   .pattern.escalate { background: var(--red-bg); border-color: #fecaca; }
+  .pattern .p-body { flex: 1; min-width: 0; }
+  .pattern .p-btns { flex-direction: column; flex-shrink: 0; align-self: flex-start; }
+  .esc-ai { background: #fff; border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
   .pattern.watch { background: var(--amber-bg); border-color: #fde68a; }
   .filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 10px; align-items: center; }
   .filters button.on { background: var(--ink); color: #fff; border-color: var(--ink); }

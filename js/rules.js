@@ -323,26 +323,72 @@ export function analyze(baseTickets, edits, today = SCENARIO_TODAY) {
   return { items, patterns, today };
 }
 
-// ---------- Engineering escalation (plain template, no AI) ----------
+// ---------- Pattern evidence ----------
+// Every sentence the banner or the engineering message states must come from
+// here, i.e. from what the tickets and the agent's notes actually say. No fixed
+// opinions: if no ticket mentions a restart, nothing claims restarting failed.
 
-export function escalationMessage(p, items, patterns = []) {
+const textOf = t => [t.issue, t.notes, ...(t.log || []).map(l => l.text)].join(' ');
+const name = t => t.customer.split(' ')[0];
+
+export function patternEvidence(p, items) {
   const rows = p.tickets.map(id => items.find(i => i.t.ticket_id === id)?.t).filter(Boolean);
   const byCustomer = {};
   rows.forEach(t => (byCustomer[t.customer] ||= []).push(t));
-  const lines = Object.entries(byCustomer).map(([name, ts]) => {
+  const customersWhere = re => Object.values(byCustomer).filter(ts => ts.some(t => re.test(textOf(t)))).map(ts => ts[0]);
+  const escalatedRows = rows.filter(t => t.status === 'waiting on engineering' || (t.log || []).some(l => l.kind === 'escalated'));
+  const escalatedAt = rows.flatMap(t => (t.log || []).filter(l => l.kind === 'escalated').map(l => l.at)).sort()[0] || null;
+  return {
+    rows, byCustomer,
+    afterUpdate: customersWhere(/\b(since|after|before) the (last )?update\b/i),
+    restartTried: customersWhere(/\brestart/i),
+    // Notes the agent added on these tickets: free text a template can't summarise.
+    agentNotes: rows.flatMap(t => (t.log || []).filter(l => l.kind === 'note').map(l => ({ id: t.ticket_id, text: l.text }))),
+    escalation: escalatedRows.length === 0 ? 'not sent' : escalatedRows.length === rows.length ? 'sent' : 'partly sent',
+    escalatedAt,
+  };
+}
+
+const list = ts => { const a = ts.map(t => `${name(t)} (${t.ticket_id})`); return a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0]; };
+
+// Banner sentences for an escalate-level pattern, each tied to evidence.
+export function patternSummary(p, items) {
+  const e = patternEvidence(p, items);
+  const out = [`${p.tickets.length} tickets from ${p.customers.length} customers report the unit ${p.symptom}, all on firmware ${p.firmware} (${p.tickets.join(', ')}).`];
+  if (p.unaffectedFirmware?.length) out.push(`No reports on ${p.unaffectedFirmware.join(' or ')}, which points at ${p.firmware} rather than user error.`);
+  if (e.afterUpdate.length) out.push(`${list(e.afterUpdate)} say${e.afterUpdate.length === 1 ? 's' : ''} it started with the update.`);
+  if (e.restartTried.length) out.push(`Restart was already given to ${list(e.restartTried)} and the problem came back, so don't offer it again for this issue.`);
+  out.push(e.escalation === 'not sent' ? 'Not escalated to engineering yet.'
+    : e.escalation === 'sent' ? 'Sent to engineering; customers still need replies while you wait.'
+    : 'Only some of these tickets are marked as escalated.');
+  return { sentences: out, evidence: e };
+}
+
+// ---------- Engineering escalation (plain template, no AI) ----------
+// Works with no key. The AI version (api/insight.js, kind "escalation") also
+// folds in the agent's free-text notes.
+
+export function escalationMessage(p, items, patterns = []) {
+  const e = patternEvidence(p, items);
+  const lines = Object.entries(e.byCustomer).map(([cust, ts]) => {
     const main = ts.find(t => symptomsOf(t).length) || ts[0];
     const extra = ts.length > 1 ? ` (${ts.length} tickets, repeat contact)` : '';
-    return `- ${ts.map(t => t.ticket_id).join('/')} ${name}: "${main.issue.split('.')[0]}"${extra}`;
+    return `- ${ts.map(t => t.ticket_id).join('/')} ${cust}: "${main.issue.split('.')[0]}"${extra}`;
   });
   const related = patterns.filter(q => q.level === 'watch' && q.tickets.some(id => p.tickets.includes(id)))
     .flatMap(q => q.tickets.filter(id => !p.tickets.includes(id)).map(id => {
       const t = items.find(i => i.t.ticket_id === id)?.t;
       return t ? `Possibly related: ${t.ticket_id} (${t.firmware}) "${t.issue}"` : '';
     }));
+  const context = [
+    e.afterUpdate.length ? `${e.afterUpdate.length === Object.keys(e.byCustomer).length ? 'All' : e.afterUpdate.length} say it started with the update.` : '',
+    p.unaffectedFirmware?.length ? `Nothing similar on ${p.unaffectedFirmware.join(' or ')}.` : '',
+    e.restartTried.length ? `A restart was tried for ${e.restartTried.map(t => t.ticket_id).join(', ')} and didn't hold.` : '',
+  ].filter(Boolean).join(' ');
   return [
-    `Hi Wei, ${Object.keys(byCustomer).length} customers (${rows.length} tickets) report the unit ${p.symptom}, all on firmware ${p.firmware}. Some say it started after the update.${p.unaffectedFirmware?.length ? ` Nothing similar on ${p.unaffectedFirmware.join(' or ')}.` : ''}`,
+    `Hi Wei, ${Object.keys(e.byCustomer).length} customers (${e.rows.length} tickets) report the unit ${p.symptom}, all on firmware ${p.firmware}. ${context}`.trim(),
     ...lines,
     ...related,
-    `Restarting hasn't fixed it. Is this a known ${p.firmware} bug, and is there a fix, rollback or ETA I can give customers? A one-line answer lets me reply to all of them today.`,
+    `Is this a known ${p.firmware} bug, and is there a fix, rollback or ETA I can give customers? A one-line answer lets me reply to all of them today.`,
   ].filter(Boolean).join('\n');
 }

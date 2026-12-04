@@ -1,5 +1,5 @@
 import {
-  parseCSV, analyze, escalationMessage, fmt, STATUSES, RULE_LABELS, SCENARIO_TODAY,
+  parseCSV, analyze, escalationMessage, patternSummary, fmt, STATUSES, RULE_LABELS, SCENARIO_TODAY,
 } from './rules.js';
 
 const EDITS_KEY = 'sq.edits.v1';
@@ -55,16 +55,26 @@ function render() {
     ['Resolved', items.length - live.length],
   ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
 
-  $('#patterns').innerHTML = patterns.map(p => `
-    <div class="pattern ${p.level}">
-      <div>
-        <strong>${p.level === 'escalate' ? 'Pattern, escalate' : 'Watch'}:</strong>
-        ${p.tickets.length} tickets from ${p.customers.length} customers report <em>${esc(p.symptom)}</em>
-        on firmware ${esc(p.firmware)} (${p.tickets.join(', ')}).
-        ${p.level === 'escalate' ? 'Likely a firmware bug, not user error. Stop telling customers to restart.' : 'Not enough to escalate alone; mention it to engineering.'}
-      </div>
-      ${p.level === 'escalate' ? `<button data-copy-esc="${p.id}">Copy message to engineering</button>` : ''}
-    </div>`).join('');
+  $('#patterns').innerHTML = patterns.map(p => {
+    if (p.level === 'watch') return `
+      <div class="pattern watch"><div>
+        <strong>Watch:</strong> ${p.tickets.length} tickets from ${p.customers.length} customers report <em>${esc(p.symptom)}</em>
+        on firmware ${esc(p.firmware)} (${p.tickets.join(', ')}). Below the escalation threshold (3 customers on one firmware); mention it to engineering.
+      </div></div>`;
+    const { sentences, evidence } = patternSummary(p, items);
+    return `
+      <div class="pattern escalate">
+        <div class="p-body">
+          <div><strong>Pattern:</strong> ${sentences.map(esc).join(' ')}</div>
+          <div id="esc-ai-${p.id}">${renderEscAI(p)}</div>
+        </div>
+        <div class="btns p-btns">
+          <button data-copy-esc="${p.id}" title="Plain template built from the tickets. Works without AI.">Copy message to engineering</button>
+          <button data-esc-ai="${p.id}" title="Also uses your notes on these tickets">${aiCache['pattern:' + p.id] ? 'Redraft with AI' : 'Draft with AI (uses your notes)'}</button>
+          ${evidence.escalation !== 'sent' ? `<button data-esc-sent="${p.id}">✓ Mark sent to engineering</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
 
   document.querySelectorAll('.filters button').forEach(b => b.classList.toggle('on', b.dataset.f === filter));
   const shown = items.filter(i => ({
@@ -166,6 +176,49 @@ function renderDetail() {
   `;
 }
 
+// ---------- AI: engineering escalation ----------
+
+// Changes to any ticket in the pattern make a saved draft stale.
+const patternKey = p => JSON.stringify([p.tickets, p.tickets.map(id => edits[id] || null), TODAY]);
+
+function renderEscAI(p, extra = '') {
+  const c = aiCache['pattern:' + p.id];
+  if (!c) return extra;
+  const r = c.result;
+  const blocked = r.checks.some(x => x.level === 'block');
+  return `
+    <div class="esc-ai">
+      ${c.key !== patternKey(p) ? '<div class="warn">These tickets changed since this draft was written. Redraft before sending.</div>' : ''}
+      ${r.checks.map(x => `<div class="check ${x.level}">${x.level === 'block' ? '✗ Blocked' : '⚠ Check'}: ${esc(x.text)}</div>`).join('')}
+      ${r.checks.length === 0 ? '<div class="check ok">✓ Every ticket included, firmware named, claims match the tickets</div>' : ''}
+      <div class="draft ${blocked ? 'bad' : ''}">
+        <div class="draft-h"><b>AI draft to engineering</b>
+          ${blocked ? '<button disabled>Copy blocked</button>' : `<button data-copy-text="${esc(r.message)}">Copy</button>`}</div>
+        <pre>${esc(r.message)}</pre>
+      </div>
+      <div class="small muted">${esc(r.model)} · ${r.usage.input_tokens} in / ${r.usage.output_tokens} out · $${r.usage.cost_usd.toFixed(5)} · today ${r.budget.used}/${r.budget.cap} calls</div>
+    </div>${extra}`;
+}
+
+async function runEscAI(id) {
+  const p = state.patterns.find(x => x.id === id);
+  const box = document.getElementById('esc-ai-' + id);
+  box.innerHTML = '<div class="muted small">Drafting from the current tickets and your notes…</div>';
+  try {
+    const res = await fetch('/api/insight', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'escalation', patternId: id, today: TODAY, edits }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    aiCache['pattern:' + id] = { key: patternKey(p), at: new Date().toISOString(), result: body };
+    save(AI_KEY, aiCache);
+    render();
+  } catch (err) {
+    box.innerHTML = renderEscAI(p, `<div class="warn">AI draft unavailable: ${esc(err.message)}. The template message still works.</div>`);
+  }
+}
+
 // ---------- AI panel ----------
 
 function aiInputKey(id) {
@@ -226,11 +279,26 @@ async function runAI(id) {
 // ---------- events ----------
 
 document.addEventListener('click', async ev => {
-  const el = ev.target.closest('[data-id],[data-go],[data-f],[data-act],[data-copy-esc],[data-copy-text],#save,#ai-go,#ai-regen,#reset');
+  const el = ev.target.closest('[data-id],[data-go],[data-f],[data-act],[data-copy-esc],[data-esc-ai],[data-esc-sent],[data-copy-text],#save,#ai-go,#ai-regen,#reset');
   if (!el) return;
   if (el.dataset.id) { selected = el.dataset.id; render(); if (innerWidth < 900) $('#detail').scrollIntoView({ behavior: 'smooth' }); return; }
   if (el.dataset.go) { ev.preventDefault(); selected = el.dataset.go; filter = 'all'; render(); return; }
   if (el.dataset.f) { filter = el.dataset.f; render(); return; }
+  if (el.dataset.escAi) { runEscAI(el.dataset.escAi); return; }
+  if (el.dataset.escSent) {
+    const p = state.patterns.find(x => x.id === el.dataset.escSent);
+    for (const id of p.tickets) {
+      const e = edits[id] || { log: [] };
+      e.log ||= [];
+      const current = state.items.find(i => i.t.ticket_id === id).t.status;
+      if (current !== 'waiting on engineering') { e.status = 'waiting on engineering'; e.log.push(logEntry(`Status: ${current} → waiting on engineering`, 'status')); }
+      e.log.push(logEntry(`Escalated to engineering (firmware ${p.firmware}: ${p.symptom})`, 'escalated'));
+      edits[id] = e;
+    }
+    save(EDITS_KEY, edits);
+    render();
+    return;
+  }
   if (el.dataset.copyEsc) {
     const p = state.patterns.find(p => p.id === el.dataset.copyEsc);
     await navigator.clipboard.writeText(escalationMessage(p, state.items, state.patterns));

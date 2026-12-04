@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { parseCSV, analyze, STATUSES, HOUSE_RULES, SCENARIO_TODAY, fmt } from '../js/rules.js';
-import { checkDraft } from '../js/checks.js';
+import { parseCSV, analyze, STATUSES, HOUSE_RULES, SCENARIO_TODAY, fmt, patternEvidence, escalationMessage } from '../js/rules.js';
+import { checkDraft, checkEscalation } from '../js/checks.js';
 
 const MODEL = 'claude-haiku-5-5';
 const PRICE = { input: 0.10 / 1e6, output: 0.50 / 1e6 }; // USD per token, Haiku 5.5
@@ -25,6 +25,20 @@ const Insight = z.object({
   customer_reply: z.string().describe('Reply to the customer, under 120 words, plain text, signed "The Support Team".'),
   internal_message: z.string().describe('Message to the escalation target with everything they need to act without a follow-up question. Empty string if escalate_to is none.'),
 });
+
+const Escalation = z.object({
+  message: z.string().describe('The message to the firmware engineer, under 110 words.'),
+});
+
+const ESCALATION_SYSTEM = `You write one short message from a support agent to Wei, a firmware engineer for LILA (a smart kitchen composter) who is in the middle of a release and has not heard about this issue.
+Goal: Wei can answer without asking a follow-up question.
+- Open with the problem in one sentence: symptom, firmware version, how many customers and tickets.
+- List every ticket ID given, grouped by customer, with the customer's own words kept short.
+- Include only facts present in the input. Use the agent's notes: they are the newest information and may change what you ask (e.g. a workaround found, a status update, the issue already reported).
+- Do not say a restart was tried unless the input says so. Do not guess causes.
+- End with one direct question saying exactly what answer you need and why it is urgent (customers waiting).
+- If escalation_status is "sent", Wei already has the first message: write a short follow-up with only what is new since then.
+- Plain text, under 110 words, no subject line, no sign-off.`;
 
 const SYSTEM = `You help a customer-support agent run the queue for LILA, a smart kitchen composter.
 House rules (the code has already applied them; the FACTS you receive are final):
@@ -84,8 +98,8 @@ const json = (res, code, body) => res.status(code).setHeader('cache-control', 'n
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
-  const { ticketId, today: rawToday, edits: rawEdits } = req.body || {};
-  if (!IDS.has(ticketId)) return json(res, 400, { error: 'Unknown ticket' });
+  const { ticketId, today: rawToday, edits: rawEdits, kind, patternId } = req.body || {};
+  if (kind === 'escalation' ? !/^[a-z]+-[\d.]+$/.test(patternId || '') : !IDS.has(ticketId)) return json(res, 400, { error: 'Unknown ticket or pattern' });
   if (!process.env.ANTHROPIC_API_KEY) return json(res, 503, { error: 'AI is not configured on this deployment' });
 
   const day = new Date().toISOString().slice(0, 10);
@@ -103,6 +117,7 @@ export default async function handler(req, res) {
 
   const today = /^\d{4}-\d{2}-\d{2}$/.test(rawToday || '') ? rawToday : SCENARIO_TODAY;
   const state = analyze(TICKETS, cleanEdits(rawEdits), today);
+  if (req.body.kind === 'escalation') return escalation(req, res, state, used);
   const item = state.items.find(i => i.t.ticket_id === ticketId);
   const { t, f } = item;
 
@@ -157,6 +172,60 @@ export default async function handler(req, res) {
     insight,
     checks: checkDraft(insight, item),
     usage,
+    budget: { used, cap: DAILY_CAP },
+  });
+}
+
+async function callClaude(res, system, content, schema) {
+  const client = new Anthropic();
+  let msg;
+  try {
+    msg = await client.messages.parse({
+      model: MODEL, max_tokens: MAX_TOKENS,
+      output_config: { effort: 'low', format: zodOutputFormat(schema) },
+      system, messages: [{ role: 'user', content }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.RateLimitError) { json(res, 429, { error: 'The AI provider is rate limiting; try again in a minute' }); return null; }
+    if (err instanceof Anthropic.AuthenticationError) { json(res, 503, { error: 'AI key rejected' }); return null; }
+    if (err instanceof Anthropic.APIError) { json(res, 502, { error: `AI provider error ${err.status}` }); return null; }
+    json(res, 502, { error: 'Could not reach the AI provider' }); return null;
+  }
+  if (msg.stop_reason === 'refusal') { json(res, 502, { error: 'The model declined this request' }); return null; }
+  if (msg.stop_reason === 'max_tokens' || !msg.parsed_output) { json(res, 502, { error: 'The AI response was cut off; try again' }); return null; }
+  return {
+    output: msg.parsed_output,
+    usage: {
+      input_tokens: msg.usage.input_tokens, output_tokens: msg.usage.output_tokens,
+      cost_usd: msg.usage.input_tokens * PRICE.input + msg.usage.output_tokens * PRICE.output,
+    },
+  };
+}
+
+async function escalation(req, res, state, used) {
+  const p = state.patterns.find(x => x.id === req.body.patternId && x.level === 'escalate');
+  if (!p) return json(res, 404, { error: 'That pattern no longer exists (tickets may have been resolved)' });
+  const e = patternEvidence(p, state.items);
+  const facts = {
+    symptom: p.symptom, firmware: p.firmware, unaffected_firmware: p.unaffectedFirmware,
+    tickets: e.rows.map(t => ({ id: t.ticket_id, customer: t.customer, country: t.country, opened: t.opened, delivered: t.delivered, issue: t.issue, original_note: t.notes || undefined, status: t.status })),
+    customers_saying_it_started_with_update: e.afterUpdate.map(t => t.customer),
+    customers_already_told_to_restart: e.restartTried.map(t => t.customer),
+    agent_notes_newest_last: e.agentNotes,
+    related_watch_tickets: state.patterns.filter(q => q.level === 'watch' && q.tickets.some(id => p.tickets.includes(id)))
+      .flatMap(q => q.tickets.filter(id => !p.tickets.includes(id))).map(id => {
+        const t = state.items.find(i => i.t.ticket_id === id).t; return { id, firmware: t.firmware, issue: t.issue };
+      }),
+    escalation_status: e.escalation,
+  };
+  const r = await callClaude(res, ESCALATION_SYSTEM, `INPUT:\n${JSON.stringify(facts, null, 2)}`, Escalation);
+  if (!r) return;
+  return json(res, 200, {
+    model: MODEL,
+    message: r.output.message,
+    checks: checkEscalation(r.output.message, p, state.items),
+    template: escalationMessage(p, state.items, state.patterns),
+    usage: r.usage,
     budget: { used, cap: DAILY_CAP },
   });
 }
