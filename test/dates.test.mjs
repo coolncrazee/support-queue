@@ -43,3 +43,11 @@ test('the Wei template passes its own checks and asks the right question', () =>
   assert.doesNotMatch(m, /hold (the |this )?release|be held|cleared for the release/);
   assert.ok(m.split(/\s+/).length <= 120, `${m.split(/\s+/).length} words`);
 });
+
+test('real AI output: carrier claim without the delivery date gets a warning', () => {
+  const live = 'Customer: Tom Lindqvist (US). Shipment arrived damaged: the box was crushed and the lid of the unit is cracked. Photos of the damage are available.';
+  const c = checkDraft(draft({ action: 'File the carrier claim.', carrier_claim: live }), item('T-104'));
+  assert.ok(c.some(x => x.level === 'warn' && /delivery date/.test(x.text)));
+  const ok = checkDraft(draft({ action: 'File the carrier claim.', carrier_claim: live + ' Delivered Sep 22, 2026.' }), item('T-104'));
+  assert.ok(!ok.some(x => /delivery date/.test(x.text)));
+});

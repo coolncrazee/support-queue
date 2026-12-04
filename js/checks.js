@@ -119,6 +119,12 @@ export function checkDraft(insight, item) {
   out.push(...checkDates(reply, ctx, 'Customer reply'), ...checkDates(insight.internal_message, ctx, 'Internal message'),
     ...checkDates(insight.carrier_claim, ctx, 'Carrier claim'), ...checkDates(insight.action, ctx, 'Next action'));
 
+  if (insight.carrier_claim && f.damage) {
+    const hasDelivery =
+      datesIn(insight.carrier_claim).some(d => item.t.delivered.slice(5) === d.md);
+    if (!hasDelivery) warn(3, `Carrier claim doesn't state the delivery date (${fmt(item.t.delivered)}); the carrier will need it.`);
+  }
+
   // The carrier is an outside company: claim facts only.
   const leak = (insight.carrier_claim || '').match(/overdue|firmware|pattern|priority|refund|house rule|escalat|T-\d{3}|reply (was )?due/i);
   if (leak) block(null, `Carrier claim includes internal detail ("${leak[0]}"). Send the carrier only claim facts: customer, delivery date, damage, photos.`);
